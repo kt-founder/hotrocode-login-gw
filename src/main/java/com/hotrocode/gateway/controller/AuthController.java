@@ -8,6 +8,8 @@ import com.hotrocode.gateway.persistence.UserStatus;
 import com.hotrocode.gateway.service.AuthService;
 import com.hotrocode.gateway.service.TokenService;
 import com.nimbusds.jwt.JWTClaimsSet;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -26,6 +28,7 @@ import java.util.*;
 
 @RestController
 @RequestMapping("/api/v1/auth")
+@Tag(name = "Authentication Gateway", description = "Các API xác thực, đăng ký, phiên đăng nhập (session) và SSO chuyển hướng.")
 public class AuthController {
 
     private final AuthService authService;
@@ -40,11 +43,13 @@ public class AuthController {
 
     @PostMapping("/register")
     @ResponseStatus(HttpStatus.CREATED)
+    @Operation(summary = "Đăng ký tài khoản mới", description = "Tạo mới tài khoản người dùng với vai trò mặc định là USER.")
     public ApiResponse<RegisterResponse> register(@Valid @RequestBody RegisterRequest request) {
         return ApiResponse.ok(authService.register(request));
     }
 
     @PostMapping("/login")
+    @Operation(summary = "Đăng nhập tài khoản", description = "Đăng nhập bằng username/email và mật khẩu. Cấp mới token và thiết lập cookies.")
     public ApiResponse<AuthTokenResponse> login(
             @Valid @RequestBody LoginRequest request,
             HttpServletRequest httpRequest,
@@ -60,6 +65,7 @@ public class AuthController {
     }
 
     @PostMapping("/refresh")
+    @Operation(summary = "Làm mới phiên truy cập (Refresh token)", description = "Sử dụng Refresh Token (qua cookie hoặc body) để gia hạn một Access Token mới.")
     public ApiResponse<AuthTokenResponse> refresh(
             @RequestBody(required = false) Map<String, String> body,
             HttpServletRequest httpRequest,
@@ -100,6 +106,7 @@ public class AuthController {
     }
 
     @PostMapping("/logout")
+    @Operation(summary = "Đăng xuất tài khoản", description = "Thu hồi session đăng nhập trong cơ sở dữ liệu và xóa cookies xác thực cục bộ.")
     public ApiResponse<Void> logout(
             @RequestBody(required = false) Map<String, String> body,
             HttpServletRequest httpRequest,
@@ -128,6 +135,7 @@ public class AuthController {
     }
 
     @PostMapping("/introspect")
+    @Operation(summary = "Kiểm tra tình trạng token (Introspection)", description = "Điểm cuối nội bộ dành cho các service BE khác gọi để kiểm tra chữ ký, thời hạn của token.")
     public ResponseEntity<Map<String, Object>> introspect(@RequestBody Map<String, String> body) {
         Map<String, Object> response = new HashMap<>();
         String token = body != null ? body.get("token") : null;
@@ -161,6 +169,7 @@ public class AuthController {
     }
 
     @GetMapping("/me")
+    @Operation(summary = "Lấy thông tin tài khoản hiện tại", description = "Đọc Access Token từ Cookie hoặc Bearer Header và giải mã thông tin tài khoản.")
     public ApiResponse<AuthenticatedUserResponse> me(HttpServletRequest httpRequest) {
         String token = null;
         if (httpRequest.getCookies() != null) {
@@ -205,6 +214,7 @@ public class AuthController {
     }
 
     @GetMapping("/sso")
+    @Operation(summary = "SSO Authentication Transfer", description = "Điểm chuyển tiếp đăng nhập. Nếu đã có session hợp lệ sẽ chuyển hướng về client kèm token.")
     public void sso(
             @RequestParam("redirect_uri") String redirectUri,
             @RequestParam(value = "redirect", defaultValue = "/") String finalRedirect,
@@ -257,17 +267,20 @@ public class AuthController {
     }
 
     @PostMapping("/email/verify")
+    @Operation(summary = "Kích hoạt tài khoản qua Email", description = "Sử dụng token xác thực nhận được trong email để kích hoạt trạng thái tài khoản thành ACTIVE.")
     public ApiResponse<AuthenticatedUserResponse> verifyEmail(@Valid @RequestBody VerifyEmailRequest request) {
         return ApiResponse.ok(authService.verifyEmail(request.token()));
     }
 
     @PostMapping("/password/forgot")
+    @Operation(summary = "Yêu cầu khôi phục mật khẩu", description = "Tạo và gửi token thay đổi mật khẩu về hòm thư người dùng yêu cầu.")
     public ApiResponse<Void> forgotPassword(@Valid @RequestBody ForgotPasswordRequest request) {
         authService.forgotPassword(request.email());
         return ApiResponse.ok(null);
     }
 
     @PostMapping("/password/reset")
+    @Operation(summary = "Khôi phục mật khẩu mới", description = "Đặt lại mật khẩu tài khoản sử dụng token khôi phục hợp lệ.")
     public ApiResponse<Void> resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
         authService.resetPassword(request.token(), request.password());
         return ApiResponse.ok(null);
