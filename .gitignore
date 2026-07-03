@@ -1,0 +1,5 @@
+src/main/resources/keys/dev-private.pem
+.env
+target/classes/keys/dev-private.pem
+target/classes/keys/dev-public.pem
+src/main/resources/keys/dev-public.pem

@@ -1,0 +1,11 @@
+services:
+  login-gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: login-gateway
+    restart: unless-stopped
+    ports:
+      - "4000:4000"
+    env_file:
+      - .env
