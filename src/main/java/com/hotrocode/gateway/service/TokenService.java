@@ -71,7 +71,7 @@ public class TokenService {
         public Instant getRefreshExpiresAt() { return refreshExpiresAt; }
     }
 
-    public TokenPair generateTokenPair(UUID userId, String username, List<String> roles, UUID sessionId) {
+    public TokenPair generateTokenPair(UUID userId, String username, String membershipPlan, Instant membershipExpiresAt, UUID sessionId) {
         Instant now = Instant.now();
         Instant accessExpiresAt = now.plus(properties.accessTokenTtl());
         Instant refreshExpiresAt = now.plus(properties.refreshTokenTtl());
@@ -89,7 +89,8 @@ public class TokenService {
                     .expirationTime(Date.from(accessExpiresAt))
                     .jwtID(accessTokenJti.toString())
                     .claim("preferred_username", username)
-                    .claim("roles", roles)
+                    .claim("membership_plan", membershipPlan)
+                    .claim("membership_expires_at", membershipExpiresAt != null ? membershipExpiresAt.getEpochSecond() : null)
                     .claim("perm_v", 1)
                     .claim("sid", sessionId.toString())
                     .claim("typ", "access")
@@ -165,6 +166,37 @@ public class TokenService {
             return sb.toString();
         } catch (Exception ex) {
             throw new IllegalStateException("Failed to hash refresh token", ex);
+        }
+    }
+
+    public String extractToken(jakarta.servlet.http.HttpServletRequest httpRequest) {
+        String token = null;
+        if (httpRequest.getCookies() != null) {
+            token = java.util.Arrays.stream(httpRequest.getCookies())
+                    .filter(c -> properties.cookie().accessName().equals(c.getName()))
+                    .map(jakarta.servlet.http.Cookie::getValue)
+                    .findFirst()
+                    .orElse(null);
+        }
+        if (token == null) {
+            String authHeader = httpRequest.getHeader(org.springframework.http.HttpHeaders.AUTHORIZATION);
+            if (authHeader != null && authHeader.startsWith("Bearer ")) {
+                token = authHeader.substring(7);
+            }
+        }
+        return token;
+    }
+
+    public UUID resolveUserId(jakarta.servlet.http.HttpServletRequest httpRequest) {
+        String token = extractToken(httpRequest);
+        if (token == null || token.isBlank()) {
+            throw new UnauthorizedException("TOKEN_INVALID", "Authentication token is required");
+        }
+        JWTClaimsSet claims = verifyAccessToken(token);
+        try {
+            return UUID.fromString(claims.getSubject());
+        } catch (Exception ex) {
+            throw new UnauthorizedException("TOKEN_INVALID", "Invalid subject in access token");
         }
     }
 }

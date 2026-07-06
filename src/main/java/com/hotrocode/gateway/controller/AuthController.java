@@ -159,7 +159,8 @@ public class AuthController {
             response.put("jti", claims.getJWTID());
             response.put("issuedAt", claims.getIssueTime() != null ? claims.getIssueTime().toInstant().toString() : Instant.now().toString());
             response.put("expiresAt", claims.getExpirationTime() != null ? claims.getExpirationTime().toInstant().toString() : Instant.now().toString());
-            response.put("roles", claims.getClaim("roles"));
+            response.put("membershipPlan", claims.getClaim("membership_plan"));
+            response.put("membershipExpiresAt", claims.getClaim("membership_expires_at"));
 
             return ResponseEntity.ok(response);
         } catch (Exception e) {
@@ -171,21 +172,7 @@ public class AuthController {
     @GetMapping("/me")
     @Operation(summary = "Lấy thông tin tài khoản hiện tại", description = "Đọc Access Token từ Cookie hoặc Bearer Header và giải mã thông tin tài khoản.")
     public ApiResponse<AuthenticatedUserResponse> me(HttpServletRequest httpRequest) {
-        String token = null;
-        if (httpRequest.getCookies() != null) {
-            token = Arrays.stream(httpRequest.getCookies())
-                    .filter(c -> properties.cookie().accessName().equals(c.getName()))
-                    .map(Cookie::getValue)
-                    .findFirst()
-                    .orElse(null);
-        }
-
-        if (token == null) {
-            String authHeader = httpRequest.getHeader(HttpHeaders.AUTHORIZATION);
-            if (authHeader != null && authHeader.startsWith("Bearer ")) {
-                token = authHeader.substring(7);
-            }
-        }
+        String token = tokenService.extractToken(httpRequest);
 
         if (token == null || token.isBlank()) {
             throw new UnauthorizedException("TOKEN_INVALID", "Authentication token is required");
@@ -194,10 +181,13 @@ public class AuthController {
         JWTClaimsSet claims = tokenService.verifyAccessToken(token);
         UUID userId = UUID.fromString(claims.getSubject());
         String username = (String) claims.getClaim("preferred_username");
-        List<String> roles = new ArrayList<>();
-        try {
-            roles = (List<String>) claims.getClaim("roles");
-        } catch (Exception e) {}
+        String membershipPlan = (String) claims.getClaim("membership_plan");
+        
+        Instant membershipExpiresAt = null;
+        if (claims.getClaim("membership_expires_at") != null) {
+            Number expNum = (Number) claims.getClaim("membership_expires_at");
+            membershipExpiresAt = Instant.ofEpochSecond(expNum.longValue());
+        }
 
         // Normally we'd load display name from DB, but we can build response directly
         AuthenticatedUserResponse userResponse = new AuthenticatedUserResponse(
@@ -207,7 +197,8 @@ public class AuthController {
                 username, // fallback display name
                 UserStatus.ACTIVE,
                 true,
-                roles
+                membershipPlan,
+                membershipExpiresAt
         );
 
         return ApiResponse.ok(userResponse);

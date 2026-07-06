@@ -1,6 +1,5 @@
 package com.hotrocode.gateway.service;
 
-import com.hotrocode.gateway.config.AuthProperties;
 import com.hotrocode.gateway.dto.*;
 import com.hotrocode.gateway.exception.*;
 import com.hotrocode.gateway.persistence.*;
@@ -9,9 +8,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
 import java.util.UUID;
 
 @Service
@@ -19,27 +15,27 @@ public class AuthService {
 
     private final UserRepository userRepository;
     private final UserSessionRepository userSessionRepository;
-    private final RoleRepository roleRepository;
-    private final RoleAssignmentRepository roleAssignmentRepository;
     private final EmailVerificationTokenRepository emailVerificationTokenRepository;
     private final PasswordResetTokenRepository passwordResetTokenRepository;
+    private final MembershipRepository membershipRepository;
+    private final MembershipPlanRepository membershipPlanRepository;
     private final PasswordEncoder passwordEncoder;
     private final TokenService tokenService;
 
     public AuthService(UserRepository userRepository,
                        UserSessionRepository userSessionRepository,
-                       RoleRepository roleRepository,
-                       RoleAssignmentRepository roleAssignmentRepository,
                        EmailVerificationTokenRepository emailVerificationTokenRepository,
                        PasswordResetTokenRepository passwordResetTokenRepository,
+                       MembershipRepository membershipRepository,
+                       MembershipPlanRepository membershipPlanRepository,
                        PasswordEncoder passwordEncoder,
                        TokenService tokenService) {
         this.userRepository = userRepository;
         this.userSessionRepository = userSessionRepository;
-        this.roleRepository = roleRepository;
-        this.roleAssignmentRepository = roleAssignmentRepository;
         this.emailVerificationTokenRepository = emailVerificationTokenRepository;
         this.passwordResetTokenRepository = passwordResetTokenRepository;
+        this.membershipRepository = membershipRepository;
+        this.membershipPlanRepository = membershipPlanRepository;
         this.passwordEncoder = passwordEncoder;
         this.tokenService = tokenService;
     }
@@ -73,20 +69,10 @@ public class AuthService {
         
         user = userRepository.save(user);
 
-        // 2. Assign Default Role USER
-        roleRepository.findBySlug("USER").ifPresent(role -> {
-            RoleAssignment assignment = new RoleAssignment();
-            assignment.setId(UUID.randomUUID());
-            assignment.setUserId(userId);
-            assignment.setRoleId(role.getId());
-            assignment.setScopeType("global");
-            roleAssignmentRepository.save(assignment);
-        });
-
-        // 3. Bump permission version
+        // 2. Bump permission version
         userRepository.bumpUserPermissionVersion(userId);
 
-        // 4. Create Verification Token
+        // 3. Create Verification Token
         String token = tokenService.generateOpaqueToken();
         String tokenHash = tokenService.hashRefreshToken(token);
         Instant expiresAt = Instant.now().plusSeconds(24 * 60 * 60); // 24 hours
@@ -130,10 +116,13 @@ public class AuthService {
             throw new ForbiddenException("EMAIL_NOT_VERIFIED", "Email verification is required before login");
         }
 
-        List<String> roles = parseRoles(user.getRolesJson());
-        UUID sessionId = UUID.randomUUID();
+        MembershipEntity activeMembership = getActiveMembership(user.getId());
+        String planSlug = getMembershipPlanSlug(activeMembership);
+        Instant membershipExpiresAt = activeMembership == null ? null : activeMembership.getCurrentPeriodEnd();
 
-        TokenService.TokenPair pair = tokenService.generateTokenPair(user.getId(), user.getUsername(), roles, sessionId);
+        UUID sessionId = UUID.randomUUID();
+        TokenService.TokenPair pair = tokenService.generateTokenPair(
+                user.getId(), user.getUsername(), planSlug, membershipExpiresAt, sessionId);
 
         // Save session in DB
         UserSession session = new UserSession();
@@ -161,7 +150,8 @@ public class AuthService {
                 user.getDisplayName(),
                 user.getStatus(),
                 user.isEmailVerified(),
-                roles
+                planSlug,
+                membershipExpiresAt
         );
 
         return new AuthTokenResponse(
@@ -217,11 +207,14 @@ public class AuthService {
             throw new UnauthorizedException("SESSION_REVOKED", "Session is no longer valid");
         }
 
+        MembershipEntity activeMembership = getActiveMembership(user.getId());
+        String planSlug = getMembershipPlanSlug(activeMembership);
+        Instant membershipExpiresAt = activeMembership == null ? null : activeMembership.getCurrentPeriodEnd();
+
         // Generate new pair
         UUID newSessionId = UUID.randomUUID();
-        List<String> roles = parseRoles(user.getRolesJson());
-
-        TokenService.TokenPair pair = tokenService.generateTokenPair(user.getId(), user.getUsername(), roles, newSessionId);
+        TokenService.TokenPair pair = tokenService.generateTokenPair(
+                user.getId(), user.getUsername(), planSlug, membershipExpiresAt, newSessionId);
 
         // Save new session
         UserSession session = new UserSession();
@@ -249,7 +242,8 @@ public class AuthService {
                 user.getDisplayName(),
                 user.getStatus(),
                 user.isEmailVerified(),
-                roles
+                planSlug,
+                membershipExpiresAt
         );
 
         return new AuthTokenResponse(
@@ -298,7 +292,9 @@ public class AuthService {
         user.setUpdatedAt(now);
         userRepository.save(user);
 
-        List<String> roles = parseRoles(user.getRolesJson());
+        MembershipEntity activeMembership = getActiveMembership(user.getId());
+        String planSlug = getMembershipPlanSlug(activeMembership);
+        Instant membershipExpiresAt = activeMembership == null ? null : activeMembership.getCurrentPeriodEnd();
 
         return new AuthenticatedUserResponse(
                 user.getId(),
@@ -307,7 +303,8 @@ public class AuthService {
                 user.getDisplayName(),
                 user.getStatus(),
                 user.isEmailVerified(),
-                roles
+                planSlug,
+                membershipExpiresAt
         );
     }
 
@@ -366,8 +363,12 @@ public class AuthService {
 
     private AuthTokenResponse createNewSessionForUser(User user, UUID familyId, String ipAddress, String userAgent) {
         UUID sessionId = UUID.randomUUID();
-        List<String> roles = parseRoles(user.getRolesJson());
-        TokenService.TokenPair pair = tokenService.generateTokenPair(user.getId(), user.getUsername(), roles, sessionId);
+        MembershipEntity activeMembership = getActiveMembership(user.getId());
+        String planSlug = getMembershipPlanSlug(activeMembership);
+        Instant membershipExpiresAt = activeMembership == null ? null : activeMembership.getCurrentPeriodEnd();
+
+        TokenService.TokenPair pair = tokenService.generateTokenPair(
+                user.getId(), user.getUsername(), planSlug, membershipExpiresAt, sessionId);
 
         UserSession session = new UserSession();
         session.setId(sessionId);
@@ -390,7 +391,8 @@ public class AuthService {
                 user.getDisplayName(),
                 user.getStatus(),
                 user.isEmailVerified(),
-                roles
+                planSlug,
+                membershipExpiresAt
         );
 
         return new AuthTokenResponse(
@@ -405,21 +407,18 @@ public class AuthService {
         );
     }
 
-    private List<String> parseRoles(String rolesJson) {
-        try {
-            // Hand rolled parser for ["ROLE_A","ROLE_B"] to avoid jackson overhead in transaction
-            if (rolesJson == null || rolesJson.trim().isEmpty()) {
-                return List.of("USER");
-            }
-            String clean = rolesJson.replace("[", "").replace("]", "").replace("\"", "").trim();
-            if (clean.isEmpty()) {
-                return List.of("USER");
-            }
-            return Arrays.stream(clean.split(","))
-                    .map(String::trim)
-                    .toList();
-        } catch (Exception e) {
-            return List.of("USER");
+    private MembershipEntity getActiveMembership(UUID userId) {
+        return membershipRepository.findActiveByUserId(userId, Instant.now()).stream()
+                .findFirst()
+                .orElse(null);
+    }
+
+    private String getMembershipPlanSlug(MembershipEntity activeMembership) {
+        if (activeMembership == null) {
+            return null;
         }
+        return membershipPlanRepository.findById(activeMembership.getPlanId())
+                .map(MembershipPlanEntity::getSlug)
+                .orElse(null);
     }
 }
