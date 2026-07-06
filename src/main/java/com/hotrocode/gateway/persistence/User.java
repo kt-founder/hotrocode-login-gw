@@ -1,6 +1,8 @@
 package com.hotrocode.gateway.persistence;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -67,6 +69,7 @@ public class User {
     @Column(length = 120)
     private String campus;
 
+    @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "roles_json", columnDefinition = "jsonb", nullable = false)
     private String rolesJson = "[\"USER\"]";
 

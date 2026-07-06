@@ -1,6 +1,8 @@
 package com.hotrocode.gateway.persistence;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -19,6 +21,7 @@ public class Role {
     @Column(nullable = false, length = 32)
     private String scope = "global";
 
+    @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "permissions_json", columnDefinition = "jsonb", nullable = false)
     private String permissionsJson = "{}";
 

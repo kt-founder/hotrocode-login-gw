@@ -1,6 +1,8 @@
 package com.hotrocode.gateway.persistence;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -53,6 +55,7 @@ public class UserSession {
     @Column(name = "user_agent")
     private String userAgent;
 
+    @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "metadata_json", columnDefinition = "jsonb", nullable = false)
     private String metadataJson = "{}";
 
